@@ -2654,7 +2654,8 @@ function clearDPRLogFilter(){
   renderProjDPRLog();
 }
 // ── PROJECT OVERVIEW ──────────────────────────────────────────
-const LEAD_COL={TOTAL:0,PID:1,CITY:2,PNAME:3,SIZE:5,EPC:20,CLUSTER:30,CITYMGR:32,PE:34,HOLDST:38,HOLDREM:39,HOLDLOG:40,VENDORDATE:27};
+const LEAD_COL={TOTAL:0,PID:1,CITY:2,PNAME:3,SIZE:5,EPC:20,CLUSTER:30,CITYMGR:32,PE:34,HOLDST:38,HOLDREM:39,HOLDLOG:40,VENDORDATE:27,COMPSTATUS:41};
+function leadCompleted(x){return String(lv(x,LEAD_COL.COMPSTATUS)||'').trim().toLowerCase()==='completed';}   /* Lead Tracker col AP "Completion Status" = Completed → Project Completed */
 function vendorFinalizeDate(x){return parseDate(lv(x,LEAD_COL.VENDORDATE));}
 
 // Optional workplans — excluded from project completion
@@ -2828,6 +2829,7 @@ function povProjectStatuses(x){
   const h=povHoldInfo(x);
   if(h.cancelled)return['Cancelled'];
   if(h.onHold)return['On Hold'];
+  if(leadCompleted(x))return['Project Closed'];
   if(!lv(x,LEAD_COL.PE))return['Not Assigned'];
   if(!vendorFinalizeDate(x))return['Vendor Not Finalized'];
   const tags=[];
@@ -3072,6 +3074,7 @@ const isDone=matched.some(r=>{const p=parseFloat(v(r,D_PCT))||0;const t=String(v
   if(!dprRows.length)status='pending';
   else if(reqTotal>0&&reqDone>=reqTotal)status='done';   // all REQUIRED items completed
   else status='wip';
+  { const _lr=D.lead.r.find(x=>lv(x,LEAD_COL.PID)===projId); if(_lr&&leadCompleted(_lr)){status='done';installStatus='done';} }   // Lead Tracker AP = Completed overrides DPR logic
   
   // Installation TAT: completed → end−start; otherwise → today−start
   if(startDate){
@@ -3084,7 +3087,7 @@ const isDone=matched.some(r=>{const p=parseFloat(v(r,D_PCT))||0;const t=String(v
   // lastActivity = most recent of latest attendance date and latest DPR date.
   const lastActivity=[lastAttDate,lastDate].filter(Boolean).sort((a,b)=>b-a)[0]||null;
   const activityCount=attRows.length+dprRows.length;
-  const res={dprCount:dprRows.length,attCount:attRows.length,startDate,endDate,tat,finalStage,lastStatus,weightedPct,status,installStatus,lastDate,lastAttDate,lastActivity,activityCount};
+  const res={dprCount:dprRows.length,attCount:attRows.length,startDate,endDate,tat,finalStage,lastStatus,weightedPct:(status==='done'?100:weightedPct),status,installStatus,lastDate,lastAttDate,lastActivity,activityCount};
   _povCache[projId]=res;
   return res;
 }
@@ -3196,7 +3199,7 @@ if(_povMS.pname.size&&!_povMS.pname.has(lv(x,LEAD_COL.PNAME)))return false;
     const _hc=povHoldInfo(x);
     const _isHC=_hc.onHold||_hc.cancelled;
     if(_hc.cancelled)cancelCnt++;else if(_hc.onHold)holdCnt++;
-    if(peAssigned)assigned++;else if(!_isHC)notAssigned++;
+    if(peAssigned)assigned++;
     cityCount[city]=(cityCount[city]||0)+1;
     citySize[city]=(citySize[city]||0)+size;
     const cat=sizeCategoryOf(x);
@@ -3205,7 +3208,8 @@ if(_povMS.pname.size&&!_povMS.pname.has(lv(x,LEAD_COL.PNAME)))return false;
     if(m.installStatus==='done')installCompleted++;
     /* one status per project (same rule as Hierarchy Report): Cancelled > On Hold > Not Assigned > Vendor Not Finalized > Completed > Handover Pending > On Going */
     const _b=hrcBucket(x);
-    if(_b==='vnf')vnfCnt++;
+    if(_b==='na')notAssigned++;
+    else if(_b==='vnf')vnfCnt++;
     else if(_b==='done')completed++;
     else if(_b==='handover')handoverPending++;
     else if(_b==='ongoing')inProcess++;
@@ -5891,6 +5895,7 @@ function hrcBucket(x,asOf){
   const h=povHoldInfo(x);
   if(asOf==null||asOf>=today){
     if(h.cancelled||h.onHold)return 'ch';
+    if(leadCompleted(x))return 'done';
     if(!lv(x,LEAD_COL.PE))return 'na';
     if(!vendorFinalizeDate(x))return 'vnf';
     const m=computeProjectMetrics(lv(x,LEAD_COL.PID));
@@ -6405,7 +6410,7 @@ function hrcShowList(rid,key){
       return true;
     });
     if(_povDelayBucket)rows=rows.filter(x=>povUpdBucketOf(x)===_povDelayBucket);
-    if(key==='notassigned')      rows=rows.filter(x=>{const h=povHoldInfo(x);return !lv(x,LEAD_COL.PE)&&!h.onHold&&!h.cancelled;});
+    if(key==='notassigned')      rows=rows.filter(x=>hrcBucket(x)==='na');
     else if(key==='installcompleted')rows=rows.filter(x=>computeProjectMetrics(lv(x,LEAD_COL.PID)).installStatus==='done');
     else if(key==='completed')   rows=rows.filter(x=>hrcBucket(x)==='done');
     else if(key==='vnf')         rows=rows.filter(x=>hrcBucket(x)==='vnf');
